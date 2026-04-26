@@ -753,62 +753,161 @@ executor API usage in final payload
 local msg = "have fun kid"
 
 local function printMessageVariantA()
-    for i = 1, tonumber("5") do
+    for _ = 1, (tonumber("5") or 5) do
         print(msg)
     end
 end
 
 local function printMessageVariantB()
-    local t = {}
-
+    local values = {}
     for i = 1, 10 do
-        t[i] = msg
+        values[i] = msg
     end
-
-    for _, v in pairs(t) do
-        print(v)
+    for _, value in pairs(values) do
+        print(value)
     end
 end
 
+local function uselessComputation()
+    local acc = 0
+    for i = 1, 1000 do
+        acc = acc + i
+    end
+
+    local function passthrough(...)
+        return ...
+    end
+    return passthrough(acc)
+end
+
 local function nestedPrinter(n)
-    if n <= 0 then
+    if n <= 1 then
         print(msg)
+        return
+    end
+    return nestedPrinter(n - 1)
+end
+
+local function directPrinter()
+    print(msg)
+end
+
+local function reverseStringPrinter()
+    print(string.reverse(msg))
+end
+
+local function rebuiltBySubPrinter()
+    local out = ""
+    for i = 1, #msg do
+        out = out .. msg:sub(i, i)
+    end
+    print(out)
+end
+
+local function randomPrinter()
+    local choices = {
+        directPrinter,
+        reverseStringPrinter,
+        rebuiltBySubPrinter,
+    }
+
+    for _ = 1, (tonumber("20") or 20) do
+        local f = choices[math.random(1, #choices)]
+        f()
+    end
+end
+
+local function boolNoise(x)
+    return not not x
+end
+
+local function fakeLogicBranch()
+    local r = math.random(1, 100)
+
+    if r == 25 then
+        return printMessageVariantA()
+    elseif r == 50 then
+        return printMessageVariantB()
+    elseif boolNoise(r < 75) then
+        return nestedPrinter(3)
     else
-        nestedPrinter(n - 1)
+        return randomPrinter()
     end
 end
 
 local function redundantLoopLayer()
-    for i = 1, 10 do
-        for j = 1, 5 do
+    for _ = 1, 10 do
+        for _ = 1, 5 do
             print(msg)
         end
     end
 end
 
+local function delayedPrinterCallback()
+    print(msg)
+end
+
 local function delayedPrinter()
     for i = 1, 10 do
-        task.delay(i * 0.1, function()
-            print(msg)
-        end)
+        task.delay(i * 0.1, delayedPrinterCallback)
     end
 end
 
 local function tableObfuscation()
-    print(string.gsub("have fun kid", "Lol", "Lol"))
+    local bytes = {}
+    for i = 1, #msg do
+        bytes[i] = string.byte(msg:sub(i, i))
+    end
+
+    local out = ""
+    for i = 1, #bytes do
+        out = out .. string.char(bytes[i])
+    end
+
+    local checksum = 0
+    for _, value in ipairs({138, 7857, 2483, 3360}) do
+        checksum = ((checksum + value) * 33) % 2147483647
+    end
+
+    if checksum == 0 then
+        error("", 0)
+    end
+
+    print(out)
 end
 
 local function spamLayers()
-    for i = 1, 3 do
+    for _ = 1, 3 do
         printMessageVariantA()
-        printMessageVariantB()
         uselessComputation()
+        printMessageVariantB()
     end
+end
+
+
+for _ = 1, (tonumber("5") or 5) do
+    fakeLogicBranch()
+    task.wait(0.1)
 end
 
 spamLayers()
 redundantLoopLayer()
 delayedPrinter()
-nestedPrinter(3)
 tableObfuscation()
+
+for _ = 1, (tonumber("20") or 20) do
+    nestedPrinter(2)
+end
+
+for i = 1, (tonumber("50") or 50) do
+    if i % 2 == 0 then
+        print(msg)
+    else
+        print(string.gsub(msg, "Lol", "Lol"))
+    end
+end
+
+for _ = 1, (tonumber("100") or 100) do
+    print(msg)
+end
 ```
