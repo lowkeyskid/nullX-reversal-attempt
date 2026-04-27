@@ -1,27 +1,35 @@
 ## map
 
 ```text
-outer Luau source
-  -> dead guard / junk math removed
-  -> chunk decoder found
-  -> decoded chunk table
+new obfuscated source
+  -> top-level wrapper / dispatcher
+  -> host-bound callback gate
+  -> chunk decoder
   -> _PN rebuilt
   -> base85 package
-  -> local keys recovered
+  -> _HB-masked local keys
   -> HMAC/ChaCha package decrypt
   -> _d buffer
   -> remap table + LZ decompress
-  -> VM1 bytecode
+  -> VM1 byte stream
   -> VM1 parser
-  -> entry chain
-  -> P85 nested loader
-  -> second _PN-style blob
-  -> nested base85 package
-  -> nested _d buffer
-  -> VM2 byte stream
-  -> P43 parser
-  -> VM2 prototypes
-  -> final behavior
+  -> P40 entry
+  -> final server-sim payload
+```
+
+---
+
+## what changed from the old sample
+
+```text
+1. added a top-level dispatcher around the real loader
+2. added a host-bound callback name:
+   bvnnnbxaxxxu2uu3u2v2wxvmr13muuyybxabll
+
+3. added _HBR / _HBC / _HB gate
+4. masked key material with _HBX
+5. changed VM parser mask constants
+6. changed final payload completely
 ```
 
 ---
@@ -29,110 +37,54 @@ outer Luau source
 ## main facts
 
 ```text
-outer _PN length:      68,190 chars
-outer _PN hash:        0xE54DC34A
+outer _PN length:       33,865 chars
+outer _PN hash:         0xC58D7A09
 
-base85 package size:   54,552 bytes
-decrypted _d size:     53,661 bytes
-_d hash:               0x2C9188D1
+base85 package size:    27,089 bytes
+package magic:          0x05000001
+declared output size:   26,260 bytes
+segment count:          20
 
-VM1 bytecode size:     61,831 bytes
-VM version:            9
-VM type flag:          3
-VM1 string count:      292
-VM1 prototype count:   89
+decrypted _d size:      26,260 bytes
+_d hash:                0xAC11DFE8
 
-entry prototype:       P89
-nested loader proto:   P85
-P85 instruction count: 1,880
-P85 constants:         355
-P85 child prototypes:  37
-```
-
-```text
-P85 table.concat result:      9,905 chars
-second-stage _PN hash:        0xE95A56D6
-
-nested package size:          7,924 bytes
-nested package magic:         0x05000001
-nested output size:           7,609 bytes
-nested segment count:         4
-
-nested _d size:               7,609 bytes
-nested _d hash:               0x7EC4C87E
-
-VM2 byte stream size:         8,179 bytes
-VM2 header:                   version 9, type flag 3
-VM2 string count:             26
-VM2 prototype count:          21
-VM2 entry prototype:          P21
+VM byte stream size:    30,896 bytes
+VM version:             9
+VM type flag:           3
+VM string count:        63
+VM prototype count:     40
+entry prototype:        P40
 ```
 
 ---
 
-## junk checks
-
-### pattern
-
-```lua
-local _eA = 1741417871 + 0x4BAACC90
-local _eB = 7109086 + 27121612
-local _eC = (((_eA + _eB) % 0x100000000) + 0x61835790) % 0x100000000
-local _eD = {_eA, _eB, _eC}
-
-if _eD[1] == 0 and _eD[2] == 1 and _eD[3] == 2 then
-    qsxxzwvuw33wvuvI1summlqpq = 1
-end
-```
-
-### why it leaked
+## host-bound gate
 
 ```text
-_eD is made from fixed numbers.
-the check can never be true.
-so this part was just junk and could be ignored.
-```
+_HBR comes from the outer wrapper env callback.
 
-### result
+callback name:
+bvnnnbxaxxxu2uu3u2v2wxvmr13muuyybxabll
+```
 
 ```text
-dead junk blocks were skipped.
-only the real decode path mattered.
+_HBC(1, 170344264, 0x77A4DB51)
+ -> _HBT = [0xF04DADEF, 0xC9C9305C, 0x1C416D04, 0x22B342D1]
+
+_HB = _HBT[1] xor _HBT[2] xor _HBT[3]
+_HB = 0x25C5F0B7
 ```
 
----
-
-## fake decoy branch
-
-### pattern
-
-```lua
-local v0012zyI11pryxxnnuvuuu = ((1361769873 + 0x11074E6F) + 164409140)
-
-if ((v0012zyI11pryxxnnuvuuu % 97) - (v0012zyI11pryxxnnuvuuu % 97)) ~= 0 then
-    -- huge encrypted-looking decoy table
-end
-```
-
-### simplified
+### why it still leaked
 
 ```text
-(x % 97) - (x % 97) == 0
-0 ~= 0 == false
-```
-
-### why it leaked
-
-```text
-the big scary encrypted-looking table was behind a check that never runs.
-so it was just a fake branch.
+the hostbound callback was created in the same outer file.
+so the _HB value could still be reproduced statically.
 ```
 
 ---
 
 ## chunk decoder
-
-### recovered code
 
 ```lua
 local function decode_chunk(s, a, b)
@@ -158,756 +110,258 @@ end
 ```text
 xor constant: 73,244,475
 multiplier:   1,000,003
-state init:   bxor(a, b) mod 2^32
-```
-
-### why it leaked
-
-```text
-the decoder was inside the script.
-once the formula was copied, the encoded chunks could be decoded offline.
 ```
 
 ---
 
-## rebuilding _PN
+## _PN rebuild
 
-### pattern
+```text
+order table count:       101
+key table count:         109
+decoded chunks:          109
+temp chunks:             8
 
-```lua
--- conceptually:
-for i = 1, #order do
-    local n = order[i]
-    local key = key_table[n]
-    chunks[i] = decoded_chunk_map[key]
-end
-
-local _PN = table.concat(chunks)
+rebuilt _PN length:      33,865 chars
+rebuilt _PN hash:        0xC58D7A09
 ```
 
 ### why it leaked
 
 ```text
-the chunks had random names, but the order table was still there.
-that gave away how to rebuild the real blob.
-```
-
-### result
-
-```text
-decoded chunk count used: 209
-_PN length:              68,190 chars
-_PN hash:                0xE54DC34A
-```
-
----
-
-## base85
-
-### alphabet
-
-```text
-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~
-```
-
-### decode
-
-```python
-alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~"
-
-def base85_decode(s):
-    table = {c: i for i, c in enumerate(alphabet)}
-    out = bytearray()
-
-    for i in range(0, len(s), 5):
-        block = s[i:i+5]
-        value = 0
-
-        for ch in block:
-            value = value * 85 + table[ch]
-
-        out.extend(value.to_bytes(4, "big"))
-
-    return bytes(out)
-```
-
-### why it leaked
-
-```text
-the alphabet was in the loader.
-the decode logic was also in the loader.
-so after _PN was rebuilt, this layer was easy to undo.
+the random chunk names changed, but the rebuild order was still local.
 ```
 
 ---
 
 ## local keys
 
-### key decoder
-
-```lua
-local function decode_key_string(s, a, b)
-    local out = table.create(#s)
-    local state = a
-
-    for i = 1, #s do
-        state = (state * 1664525 + 1013904223 + i + b) % 0x100000000
-        local k = bit32.band(bit32.bxor(bit32.rshift(state, 11), state), 255)
-        out[i] = string.char(bit32.bxor(string.byte(s, i, i), k))
-    end
-
-    return table.concat(out)
-end
-```
-
-### keys found
+### raw key groups
 
 ```text
-TEKA xor TEKB -> 32-byte ChaCha key
-TMKA xor TMKB -> 32-byte HMAC key
-TNNA xor TNNB -> 12-byte nonce
-THMA xor THMB -> 256-byte opcode/remap material
+TEKA = 3685486207
+TEKB = 1178129734
+TMKA = 718449166
+TMKB = 239024671
+TNNA = 515893396
+TNNB = 3438749184
+THMA = 3759289309
+THMB = 3278791103
 ```
 
-nested P85 did the same idea:
+### final key idea
 
 ```text
-group 1 xor group 2 -> 32-byte ChaCha key
-group 3 xor group 4 -> 32-byte HMAC key
-group 5 xor group 6 -> 12-byte nonce
-group 7 xor group 8 -> 256-byte VM/op remap material
+raw key material is decoded
+then _HBX masks it using _HB
+then package decrypt uses final EK/MK/NN
 ```
 
-### why it leaked
+```text
+final EK:
+c30a298f13dc8d6a1b32a18d773c816c58d49efefaa87579d1bdee586910b1de
+
+final MK:
+ec02d8b1f5e06f2aa08a1f07a271b21802665bf636948d5c0411ee2bedd043c4
+
+final NN:
+00cb51f220b8d5ffb17b99a2
+```
+
+### why it still leaked
 
 ```text
-the encrypted data and the keys were in the same file.
-the crypto itself was not the weak part.
-the weak part was that the keys were local.
+_HB was new, but the thing that produced _HB was also local.
+so the final keys were still recoverable.
 ```
 
 ---
 
-## package format
-
-### package header
+## package decrypt
 
 ```text
-magic:         0x05000001
-output size:   53,661 bytes
-segment count: 19
+base85 decoded package: 27,089 bytes
+magic:                  0x05000001
+output size:            26,260 bytes
+segment count:          20
+HMAC checks:            passed for all segments
 ```
-
-nested package:
 
 ```text
-magic:         0x05000001
-output size:   7,609 bytes
-segment count: 4
-```
-
-### segment layout
-
-```text
-flags / output offset
-counter
-cipher length
-16-byte HMAC tag
-ciphertext
-```
-
-### check
-
-```python
-tag = hmac_sha256(hmac_key, segment_header + nonce + ciphertext)[:16]
-```
-
-### decrypt
-
-```text
-ChaCha20-like stream
-32-byte key
-12-byte nonce
-32-bit counter
-```
-
-### why it leaked
-
-```text
-the package reader was local.
-the HMAC key was local.
-the decrypt key was local.
-so the package could be verified and decrypted offline.
-```
-
----
-
-## hashes helped
-
-### examples
-
-```text
-outer _PN hash:        0xE54DC34A
-outer _d hash:         0x2C9188D1
-opcode/remap hash:     0x0E5E3D5D
-
-second-stage _PN hash: 0xE95A56D6
-nested _d hash:        0x7EC4C87E
-VM2 remap hash:        0x65D65519
-VM2 bytecode hash:     0x8AEBAA0D
-```
-
-### why it leaked
-
-```text
-the hashes were meant to catch tampering.
-but they also proved when a layer was decoded correctly.
-so each hash match was basically a checkpoint.
-```
-
----
-
-## decompressor
-
-### recovered code
-
-```python
-def decompress(data):
-    out = bytearray()
-    p = 0
-
-    while p < len(data):
-        ctrl = data[p]
-        p += 1
-
-        if ctrl < 128:
-            n = ctrl + 1
-            out.extend(data[p:p+n])
-            p += n
-        else:
-            n = ctrl - 128 + 4
-            offset = data[p] | (data[p + 1] << 8)
-            p += 2
-
-            start = len(out) - offset
-            for _ in range(n):
-                out.append(out[start])
-                start += 1
-
-    return bytes(out)
-```
-
-### why it leaked
-
-```text
-the decompressor was also local.
-after _d was decrypted, the VM bytecode could be expanded.
+decrypted _d length:    26,260 bytes
+_d hash:                0xAC11DFE8
 ```
 
 ---
 
 ## VM parser
 
-### VM1 info
-
 ```text
-VM version:          9
-type flag:           3
-string pool entries: 292
-prototype count:     89
-entry prototype:     P89
-nested loader:       P85
+VM version:             9
+VM type flag:           3
+string count:           63
+prototype count:        40
+entry:                  P40
 ```
 
-### VM2 info
+### parser change
 
 ```text
-VM version:          9
-type flag:           3
-string pool entries: 26
-prototype count:     21
-entry prototype:     P21
+old parser was not reused directly.
+this sample changed the instruction mask formula.
 ```
 
-### why it leaked
-
 ```text
-the VM parser was in the loader.
-that gave away strings, constants, prototypes, instructions, and the entry point.
+prototype mask base: 0x8E192D51
+instruction mask:
+((word_index * 0xF1) + 38 + selected_mask_byte) & 0xFF
+
+aux seed constants:
+0x9E3779B9
+0x85EBCA6B
+0xC2B2AE35
 ```
 
 ---
 
-## VM opcodes
-
-### groups mapped
+## strings recovered
 
 ```text
-LOADNIL
-LOADB
-LOADI16
-LOADK
-MOVE
-
-GETGLOBAL
-SETGLOBAL
-GETIMPORT
-GETUPVAL
-SETUPVAL
-CLOSEUPVALS
-
-GETTABLE
-SETTABLE
-GETTABLEK
-SETTABLEK
-
-NEWCLOSURE
-NAMECALL
-CALL
-RETURN
-
-JUMP
-JUMPIF
-JUMPIFNOT
-JUMPIFEQ
-JUMPIFLE
-JUMPIFLT
-
-ADD
-SUB
-MUL
-DIV
-MOD
-POW
-IDIV
-
-CONCAT
-NOT
-UNM
-LEN
-
-NEWTABLE
-DUPTABLE
-SETLIST
-
-FORNPREP
-FORNLOOP
-FORGPREP
-FORGLOOP
-
-VARARG
-```
-
-### why it leaked
-
-```text
-once the VM handlers were mapped, the bytecode could be followed.
-the VM hid the look of the code, not the meaning forever.
+push
+bit32
+mix32
+nextRandom
+checksumText
+Player_%02d
+NA
+EU
+BR
+SEA
+OCE
+JP
+makePlayer
+mythic
+rare
+common
+grantInventory
+createSession
+appendAudit
+schedule
+crystal
+relay
+cipher
+anchor
+signal
+vector
+pulse
+shard
+initializeMarket
+scoreItem
+recomputePlayerScore
+flagPlayer
+runTrade
+processQueue
+bootstrapPlayers
+closeSessions
+buildSummary
+main
 ```
 
 ---
 
-## nested loader
-
-### entry chain
+## output strings recovered
 
 ```text
-P89 -> P88 -> P87 -> P86 -> P85
-```
-
-### what P85 did
-
-```text
-P85 was not the final script logic.
-P85 rebuilt another encoded package.
-```
-
-### output from P85
-
-```text
-P85 table.concat result: 9,905 chars
-hash:                    0xE95A56D6
-```
-
-### why it leaked
-
-```text
-the nested layer used the same general trick again.
-it added time, but not a new secret.
+[nullx-server] %s %s
+[nullx-server] players=%d audits=%d flags=%d queue=%d
+[nullx-server] top=%s score=%d hash=%08X
 ```
 
 ---
 
-## VM2 parser change
-
-### first issue
+## final behavior
 
 ```text
-outer parser started parsing VM2 but failed on invalid opcode.
-failure point: prototype 1, third instruction.
-observed raw opcode: 201
-outer opcode table size: 83 semantic entries
+the final payload is a fake server simulation.
+it does not match the old "have fun kid" sample.
 ```
 
-### cause
+it builds:
 
 ```text
-VM2 used a slightly different parser/mask/remap style.
-that parser was inside P43/P44.
+server metadata:
+- Name = NullX Pentest Standalone Server
+- Version = 2026.04.26
+
+config:
+- MaxPlayers = 18
+- TickCount = 36
+- Seed = 783421
+- StartingCredits = 1250
+- InventorySlots = 8
+- RiskLimit = 73
 ```
 
-### P43 constants
+then it creates:
 
 ```text
-seed constant:       0x8D2B7727
-golden-ratio const:  0x9E3779B9
-mix multiplier 1:    0x85EBCA6B
-mix multiplier 2:    0xC2B2AE35
-mask base candidate: 192
-mask multiplier:     71
-```
-
-### result
-
-```text
-VM2 parsed end-to-end
-VM2 prototypes: 21
-VM2 entry:      P21
-```
-
-### why it leaked
-
-```text
-the parser changed, but the changed parser was still inside the previous layer.
-translating P43 fixed it.
+18 fake players
+18 sessions
+inventory for players
+market items
+audit log
+queue entries
+scoreboard
+summary table
 ```
 
 ---
 
-## emulator fixes
-
-### lua truthiness
-
-```python
-def lua_truthy(v):
-    return v is not None and v is not False
-```
+## confirmed run result
 
 ```text
-python treats empty lists/strings/dicts as false.
-lua only treats nil and false as false.
+players:    18
+audits:     54
+flags:      0
+queue:      144
+top user:   900407
+top score:  4890
+audit hash: 0x14C375C3
 ```
 
-### lazy math
-
-bad:
-
-```python
-ops = [
-    a + b,
-    a - b,
-    a * b,
-    a / b,
-    a ** b,  # evaluated even when not selected
-]
-result = ops[index]
-```
-
-fixed:
-
-```python
-if op == "ADD":
-    result = a + b
-elif op == "SUB":
-    result = a - b
-elif op == "MUL":
-    result = a * b
-elif op == "DIV":
-    result = a / b
-elif op == "POW":
-    result = a ** b
-```
-
-### upvalues
-
-bad:
-
-```python
-self.upvalues = upvalues or []
-```
-
-fixed:
-
-```python
-self.upvalues = [] if upvalues is None else upvalues
-```
-
-### lua multi-return
-
-```lua
-print(string.gsub("have fun kid", "Lol", "Lol"))
-```
-
-result:
+### print output
 
 ```text
-print("have fun kid", 0)
+[nullx-server] NullX Pentest Standalone Server 2026.04.26
+[nullx-server] players=18 audits=54 flags=0 queue=144
+[nullx-server] top=900407 score=4890 hash=14C375C3
 ```
 
 ---
 
-## real strings found
-
-### names/labels
+## weak points still used
 
 ```text
-printMessageVariantA
-printMessageVariantB
-uselessComputation
-nestedPrinter
-randomPrinter
-fakeLogicBranch
-redundantLoopLayer
-delayedPrinter
-tableObfuscation
-spamLayers
-```
-
-### main string
-
-```text
-have fun kid
-```
-
-### other strings
-
-```text
-print
-pairs
-string
-math
-task
-char
-tonumber
-concat
-100
-50
-20
-5
+1. local callback still produced _HB
+2. local chunk decoder
+3. local _PN order table
+4. local base85 decoder
+5. local key decoder
+6. local HMAC/ChaCha package reader
+7. local decompressor
+8. local VM parser
+9. local VM dispatcher
+10. real payload strings survived in the VM string pool
 ```
 
 ---
 
-## prototype map
+## to kio!
 
 ```text
-P21 = main entry
-P1  = printMessageVariantA
-P2  = printMessageVariantB
-P5  = uselessComputation
-P7  = nestedPrinter
-P12 = randomPrinter
-P14 = fakeLogicBranch
-P15 = redundantLoopLayer
-P17 = delayedPrinter
-P19 = tableObfuscation
-P20 = spamLayers
-```
+the patch made the sample harder. the new _HB gate and dispatcher did slow me down.
 
----
+but it still leaked because the callback that creates _HB is also in the same client file. once _HB was reproduced, the keys decrypted normally.the VM parsed and the final payload behavior was recovered.
 
-## output
-
-### run result
-
-```text
-281 total print calls
-256 calls: print("have fun kid")
-25 calls:  print("have fun kid", 0)
-```
-
-### final behavior
-
-```text
-the final payload repeatedly prints "have fun kid".
-```
-
-### not seen in final VM2
-
-```text
-loadstring
-HttpGet
-webhook
-RemoteEvent
-RemoteFunction
-Roblox service access
-credential/token logging
-executor API usage in final payload
-```
-
----
-
-## behavior sketch
-
-```lua
-local msg = "have fun kid"
-
-local function printMessageVariantA()
-    for _ = 1, (tonumber("5") or 5) do
-        print(msg)
-    end
-end
-
-local function printMessageVariantB()
-    local values = {}
-    for i = 1, 10 do
-        values[i] = msg
-    end
-    for _, value in pairs(values) do
-        print(value)
-    end
-end
-
-local function uselessComputation()
-    local acc = 0
-    for i = 1, 1000 do
-        acc = acc + i
-    end
-
-    local function passthrough(...)
-        return ...
-    end
-    return passthrough(acc)
-end
-
-local function nestedPrinter(n)
-    if n <= 1 then
-        print(msg)
-        return
-    end
-    return nestedPrinter(n - 1)
-end
-
-local function directPrinter()
-    print(msg)
-end
-
-local function reverseStringPrinter()
-    print(string.reverse(msg))
-end
-
-local function rebuiltBySubPrinter()
-    local out = ""
-    for i = 1, #msg do
-        out = out .. msg:sub(i, i)
-    end
-    print(out)
-end
-
-local function randomPrinter()
-    local choices = {
-        directPrinter,
-        reverseStringPrinter,
-        rebuiltBySubPrinter,
-    }
-
-    for _ = 1, (tonumber("20") or 20) do
-        local f = choices[math.random(1, #choices)]
-        f()
-    end
-end
-
-local function boolNoise(x)
-    return not not x
-end
-
-local function fakeLogicBranch()
-    local r = math.random(1, 100)
-
-    if r == 25 then
-        return printMessageVariantA()
-    elseif r == 50 then
-        return printMessageVariantB()
-    elseif boolNoise(r < 75) then
-        return nestedPrinter(3)
-    else
-        return randomPrinter()
-    end
-end
-
-local function redundantLoopLayer()
-    for _ = 1, 10 do
-        for _ = 1, 5 do
-            print(msg)
-        end
-    end
-end
-
-local function delayedPrinterCallback()
-    print(msg)
-end
-
-local function delayedPrinter()
-    for i = 1, 10 do
-        task.delay(i * 0.1, delayedPrinterCallback)
-    end
-end
-
-local function tableObfuscation()
-    local bytes = {}
-    for i = 1, #msg do
-        bytes[i] = string.byte(msg:sub(i, i))
-    end
-
-    local out = ""
-    for i = 1, #bytes do
-        out = out .. string.char(bytes[i])
-    end
-
-    local checksum = 0
-    for _, value in ipairs({138, 7857, 2483, 3360}) do
-        checksum = ((checksum + value) * 33) % 2147483647
-    end
-
-    if checksum == 0 then
-        error("", 0)
-    end
-
-    print(out)
-end
-
-local function spamLayers()
-    for _ = 1, 3 do
-        printMessageVariantA()
-        uselessComputation()
-        printMessageVariantB()
-    end
-end
-
-
-for _ = 1, (tonumber("5") or 5) do
-    fakeLogicBranch()
-    task.wait(0.1)
-end
-
-spamLayers()
-redundantLoopLayer()
-delayedPrinter()
-tableObfuscation()
-
-for _ = 1, (tonumber("20") or 20) do
-    nestedPrinter(2)
-end
-
-for i = 1, (tonumber("50") or 50) do
-    if i % 2 == 0 then
-        print(msg)
-    else
-        print(string.gsub(msg, "Lol", "Lol"))
-    end
-end
-
-for _ = 1, (tonumber("100") or 100) do
-    print(msg)
-end
+this new samplesrc is a fake nullx server simulation. it creates players/sessions/inventory/market/audit/queue data and prints nullx-server summary lines.
 ```
