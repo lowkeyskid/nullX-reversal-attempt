@@ -29,7 +29,7 @@ new obfuscated source
 3. added _HBR / _HBC / _HB gate
 4. masked key material with _HBX
 5. changed VM parser mask constants
-6. changed final payload completely
+6. changed final payload obviously
 ```
 
 ---
